@@ -564,11 +564,17 @@ async function filterUsageRows({ channel = '', status = '', start = '', end = ''
     const s = Number(status);
     rows = rows.filter((r) => s === 1 ? successCount(r) > 0 : s === 0 ? callCount(r) > successCount(r) : false);
   }
-  if (start) rows = rows.filter((r) => r.createdAt >= new Date(start).getTime());
+  // 日期控件给的是当地日历日期；带时间的旧 API 参数沿用原来的解析方式。
+  const isCalendarDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (start) {
+    const startMs = Date.parse(isCalendarDate(start) ? `${start}T00:00:00` : start);
+    rows = rows.filter((r) => r.createdAt >= startMs);
+  }
   if (end) {
-    const endMs = new Date(end);
-    endMs.setHours(23, 59, 59, 999);
-    rows = rows.filter((r) => r.createdAt <= endMs.getTime());
+    const endDate = new Date(isCalendarDate(end) ? `${end}T00:00:00` : end);
+    endDate.setHours(23, 59, 59, 999);
+    const endMs = endDate.getTime();
+    rows = rows.filter((r) => r.createdAt <= endMs);
   }
   return rows.sort((a, b) => b.createdAt - a.createdAt);
 }
