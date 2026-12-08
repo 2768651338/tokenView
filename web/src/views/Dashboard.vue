@@ -225,13 +225,14 @@ const billPanel = ref(null);
 const usage = reactive({ list: [], total: 0, page: 1, pageSize: 20 });
 const usageFilter = reactive({ channel: '', source: '', status: '', start: '', end: '' });
 
-// 来源筛选选项（16 工具 + api）
+// 来源筛选选项
 const sourceOptions = [
   { id: 'zcode', name: 'ZCode' },
   { id: 'claude-code', name: 'Claude Code' },
   { id: 'codex', name: 'Codex' },
   { id: 'cc-switch', name: 'CC Switch' },
   { id: 'codebuddy-cn', name: 'CodeBuddy CN' },
+  { id: 'deepseek-harness', name: 'DeepSeek Harness' },
   { id: 'joyclaw', name: 'JoyClaw' },
   { id: 'kimi', name: 'Kimi' },
   { id: 'lobsterai', name: 'LobsterAI' },

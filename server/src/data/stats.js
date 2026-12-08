@@ -16,6 +16,7 @@
 const zcode = require('./zcode');
 const claudeCode = require('./claude-code');
 const codex = require('./codex');
+const deepSeekHarness = require('./deepseek-harness');
 const workbuddy = require('./workbuddy');
 const lobsterai = require('./lobsterai');
 const joyclaw = require('./joyclaw');
@@ -36,6 +37,7 @@ const TOOL_LIST = [
   { id: 'codex', name: 'Codex' },
   { id: 'cc-switch', name: 'CC Switch' },
   { id: 'codebuddy-cn', name: 'CodeBuddy CN' },
+  { id: 'deepseek-harness', name: 'DeepSeek Harness' },
   { id: 'joyclaw', name: 'JoyClaw' },
   { id: 'kimi', name: 'Kimi' },
   { id: 'lobsterai', name: 'LobsterAI' },
@@ -50,7 +52,7 @@ const TOOL_LIST = [
 ];
 
 /** 全部数据源适配器（source 即工具标识） */
-const SOURCES = { zcode, claudeCode, codex, workbuddy, lobsterai, joyclaw, codebuddyCn, qoder, opencode, 'cc-switch': ccSwitch };
+const SOURCES = { zcode, claudeCode, codex, workbuddy, lobsterai, joyclaw, codebuddyCn, qoder, opencode, 'cc-switch': ccSwitch, 'deepseek-harness': deepSeekHarness };
 
 /** 合并行缓存 TTL：过期后下一次请求触发一次重建 */
 const CACHE_TTL_MS = 5000;
@@ -77,10 +79,11 @@ function normalizeTool(raw) {
 
 /* ---------- 合并行缓存（单飞重建） ---------- */
 
-const SOURCE_LIST = [zcode, claudeCode, codex, workbuddy, lobsterai, joyclaw, codebuddyCn, qoder, opencode, ccSwitch, reports];
+const SOURCE_LIST = [zcode, claudeCode, codex, workbuddy, lobsterai, joyclaw, codebuddyCn, qoder, opencode, ccSwitch, deepSeekHarness, reports];
 
 const cacheState = { rows: null, builtAt: 0 };
 let building = null;
+let sourceRevision = 0;
 
 // 日汇总记录携带真实请求数，不能把一条汇总当作一次调用。
 function callCount(row) {
@@ -101,7 +104,7 @@ const yieldTick = () => new Promise((resolve) => setImmediate(resolve));
 async function rebuild() {
   const parts = [];
   for (const src of SOURCE_LIST) {
-    parts.push(src.getRows(0, Number.MAX_SAFE_INTEGER));
+    parts.push(await src.getRows(0, Number.MAX_SAFE_INTEGER));
     await yieldTick(); // 源之间让出事件循环，避免长构建阻塞并发请求
   }
   const prices = effectivePriceTable().prices; // 整轮构建只取一次价表（含 cc-switch 兜底）
@@ -141,32 +144,52 @@ async function rebuild() {
     }
     await yieldTick();
   }
-  cacheState.rows = rows;
-  cacheState.builtAt = Date.now();
+  return rows;
 }
 
 /**
  * 取合并行缓存；TTL 内直接复用，过期则等待一次单飞重建。
- * 构建失败时若有旧数据则继续兜底返回，无旧数据才向上抛错。
+ * 构建失败时可回退到同一数据源配置的上一次结果。
  */
-function ensureRows() {
-  if (cacheState.rows && Date.now() - cacheState.builtAt < CACHE_TTL_MS) {
-    return Promise.resolve(cacheState.rows);
+async function ensureRows() {
+  while (true) {
+    if (cacheState.rows && Date.now() - cacheState.builtAt < CACHE_TTL_MS) return cacheState.rows;
+    if (!building) {
+      const build = { revision: sourceRevision, invalidated: false };
+      build.promise = rebuild()
+        .then((rows) => {
+          if (build.revision === sourceRevision) {
+            cacheState.rows = rows;
+            cacheState.builtAt = build.invalidated ? 0 : Date.now();
+          }
+          return rows;
+        })
+        .catch((error) => {
+          console.error('[stats] 数据构建失败:', error.message);
+          if (build.revision === sourceRevision && cacheState.rows) return cacheState.rows;
+          throw error;
+        })
+        .finally(() => { building = null; });
+      building = build;
+    }
+    const { revision, promise } = building;
+    try {
+      const rows = await promise;
+      if (revision === sourceRevision) return rows;
+    } catch (error) {
+      if (revision === sourceRevision) throw error;
+    }
   }
-  if (!building) {
-    building = rebuild()
-      .catch((e) => {
-        console.error('[stats] 数据构建失败:', e.message);
-        if (!cacheState.rows) throw e; // 无旧数据可兜底时向上抛
-      })
-      .finally(() => { building = null; });
-  }
-  return building.then(() => cacheState.rows || []);
 }
 
-/** 价格等外部因素变化后调用：下一请求触发重建，期间旧数据兜底 */
-function invalidate() {
+/** 普通刷新保留可用快照，数据目录切换后等待新目录的快照。 */
+function invalidate({ sourceChanged = false } = {}) {
   cacheState.builtAt = 0;
+  if (sourceChanged) {
+    sourceRevision++;
+    cacheState.rows = null;
+  }
+  if (building) building.invalidated = true;
 }
 
 /** 应用启动时预热缓存（异步，不阻塞监听） */
@@ -956,11 +979,11 @@ async function getHealth() {
 
 /** 来源中文名（会话面板展示用） */
 const SOURCE_NAMES = {
-  zcode: 'ZCode', 'claude-code': 'Claude Code', codex: 'Codex'
+  zcode: 'ZCode', 'claude-code': 'Claude Code', codex: 'Codex', 'deepseek-harness': 'DeepSeek Harness'
 };
 
 /**
- * 会话维度统计：按 source + sessionId 聚合（ZCode / Claude Code / Codex 携带会话标识）。
+ * 会话维度统计：按 source + sessionId 聚合。
  * 附带：子代理调用量、失败次数、上下文水位（Codex）、代码增删行数（ZCode）。
  */
 async function getSessions(days = 30, limit = 20) {
@@ -1029,7 +1052,7 @@ async function getSessions(days = 30, limit = 20) {
         last_at: fmtTime(s.lastAt)
       };
     });
-  return { list, total_sessions: map.size, sources_note: '仅 ZCode / Claude Code / Codex 会话携带会话标识' };
+  return { list, total_sessions: map.size, sources_note: '会话来源：ZCode / Claude Code / Codex / DeepSeek Harness' };
 }
 
 /**

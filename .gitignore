@@ -28,3 +28,12 @@ Thumbs.db
 
 # Mimosa hook 状态
 .mimosa/
+
+# 本地构建临时目录
+.tmp-build/
+
+# 代码索引缓存
+.dsh-code-index/
+
+# Electron 打包缓存
+.electron-cache/

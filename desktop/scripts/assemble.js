@@ -40,6 +40,7 @@ fs.writeFileSync(path.join(APP, 'package.json'), JSON.stringify({
   name: 'tokenview',
   productName: 'TokenView',
   version: APP_VERSION,
+  author: pkg.author || 'TokenView',
   main: 'main.js'
 }, null, 2));
 

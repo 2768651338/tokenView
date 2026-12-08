@@ -3,7 +3,7 @@
     <div class="panel-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <span>会话统计</span>
       <span style="font-size:11px;color:var(--text-faint);font-weight:400;letter-spacing:0;">
-        {{ total }} 个会话 · ZCode / Claude Code / Codex · 近 {{ days === 'all' ? '全部' : days + ' 天' }}
+        {{ total }} 个会话 · {{ days === 'all' ? '全部时间' : '近 ' + days + ' 天' }}
       </span>
     </div>
 
@@ -113,7 +113,7 @@
           </tr>
           <tr v-if="!list.length">
             <td colspan="12" style="text-align:center;color:var(--text-faint);padding:24px;">
-              所选范围内没有带会话标识的调用（会话维度来自 ZCode / Claude Code / Codex）
+              所选范围内没有带会话标识的调用
             </td>
           </tr>
         </tbody>

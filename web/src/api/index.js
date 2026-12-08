@@ -2,7 +2,8 @@ import axios from 'axios';
 
 const http = axios.create({
   baseURL: '/api',
-  timeout: 15000
+  // 首次读取本地会话归档时，多个统计接口共用同一轮全量扫描。
+  timeout: 120000
 });
 
 http.interceptors.response.use(
@@ -55,7 +56,7 @@ export const fetchBudget = () => http.get('/stats/budget');
 export const saveBudget = (daily, monthly, enabled) => http.post('/stats/budget', { daily, monthly, enabled });
 /** 数据源健康 */
 export const fetchHealth = () => http.get('/stats/health');
-/** 会话维度统计（ZCode / Claude Code / Codex） */
+/** 会话维度统计 */
 export const fetchSessions = (days, limit = 20) => http.get('/stats/sessions', { params: { days, limit } });
 /** 会话详情（用量汇总 + ZCode 消息预览） */
 export const fetchSessionDetail = (sessionId, source) => http.get('/stats/session/detail', { params: { session_id: sessionId, source } });
@@ -69,6 +70,7 @@ export const fetchSettings = () => http.get('/stats/settings');
 export const saveFxRate = (rate) => http.post('/stats/settings/fx', { rate });
 /** 设置 ZCode 数据目录（'' 表示恢复默认 ~/.zcode） */
 export const saveZcodeDir = (dir) => http.post('/stats/settings/zcode-dir', { dir });
+export const saveDeepSeekHarnessDir = (dir) => http.post('/stats/settings/deepseek-harness-dir', { dir });
 /** 跨会话全文搜索（ZCode / Claude Code / Codex 消息正文与会话标题） */
 export const searchSessions = (q, days = 'all', limit = 20) => http.get('/stats/search', { params: { q, days, limit }, timeout: 60000 });
 /** 缓存命中率分析 */

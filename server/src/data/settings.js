@@ -82,6 +82,18 @@ function setZcodeDir(dir) {
   return { zcode_dir: getZcodeDir() };
 }
 
+function getDeepSeekHarnessDir() {
+  const dir = load().deepseek_harness_dir;
+  return typeof dir === 'string' ? dir.trim() : '';
+}
+
+function setDeepSeekHarnessDir(dir) {
+  const obj = load();
+  if (dir) obj.deepseek_harness_dir = dir;
+  else delete obj.deepseek_harness_dir;
+  save(obj);
+}
+
 /* ---------- Webhook 告警推送 ---------- */
 
 const WEBHOOK_TYPES = ['dingtalk', 'feishu', 'wecom', 'generic'];
@@ -194,6 +206,7 @@ function setRetention({ enabled, max_age_days, max_lines } = {}) {
 
 module.exports = {
   getFxRate, setFxRate, getZcodeDir, setZcodeDir,
+  getDeepSeekHarnessDir, setDeepSeekHarnessDir,
   getWebhook, setWebhook,
   getSubscriptionChannels, setSubscriptionChannels,
   getRetention, setRetention

@@ -10,6 +10,7 @@ const settings = require('../data/settings');
 const budget = require('../data/budget');
 const usageExport = require('../data/usage-export');
 const zcode = require('../data/zcode');
+const deepSeekHarness = require('../data/deepseek-harness');
 const searchMod = require('../data/search');
 const webhook = require('../data/webhook');
 const backup = require('../data/backup');
@@ -57,7 +58,7 @@ router.get('/models', wrap(async (req, res) => {
   res.json({ code: 0, data: await stats.getModels(days, limit) });
 }));
 
-// ---------- 工具统计（13 个 code 工具） ----------
+// ---------- 工具统计 ----------
 router.get('/tools', wrap(async (req, res) => {
   res.json({ code: 0, data: await stats.getTools() });
 }));
@@ -145,7 +146,7 @@ router.get('/projects', wrap(async (req, res) => {
   res.json({ code: 0, data: await stats.getProjects(days, req.query.limit) });
 }));
 
-// ---------- 会话维度统计（ZCode / Claude Code / Codex） ----------
+// ---------- 会话维度统计 ----------
 router.get('/sessions', wrap(async (req, res) => {
   const days = parseDays(req.query.days, 30);
   const limit = Math.min(Number(req.query.limit) || 20, 100);
@@ -303,6 +304,7 @@ router.get('/settings', wrap(async (req, res) => {
       fx_rate: settings.getFxRate(),
       fx_effective: modelradar.fxUsdCny(),
       zcode: zcodeStatus(),
+      deepseek_harness: deepSeekHarness.status(),
       webhook: settings.getWebhook(),
       subscription_channels: settings.getSubscriptionChannels(),
       retention: settings.getRetention(),
@@ -330,6 +332,26 @@ router.post('/settings/fx', wrap(async (req, res) => {
   }
   stats.invalidate();
   res.json({ code: 0, message: '已保存', data: { ...saved, reconverted, reconvert_error: reconvertError } });
+}));
+
+/** 设置 / 清除 DeepSeek Harness 的 sessions 数据目录。 */
+router.post('/settings/deepseek-harness-dir', wrap(async (req, res) => {
+  const dir = req.body?.dir;
+  if (typeof dir !== 'string' || (dir.trim() && !path.isAbsolute(dir.trim()))) {
+    return res.status(400).json({ code: 400, message: '请填写 DeepSeek Harness 的 sessions 目录完整路径' });
+  }
+  const root = dir.trim() ? path.resolve(dir.trim()) : '';
+  if (root) {
+    try {
+      const { valid, reason } = await deepSeekHarness.validateDir(root);
+      if (!valid) return res.status(400).json({ code: 400, message: reason });
+    } catch {
+      return res.status(400).json({ code: 400, message: '无法读取指定的 sessions 目录' });
+    }
+  }
+  settings.setDeepSeekHarnessDir(root);
+  stats.invalidate({ sourceChanged: true });
+  res.json({ code: 0, message: '已保存', data: deepSeekHarness.status() });
 }));
 
 /**

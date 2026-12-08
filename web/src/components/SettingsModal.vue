@@ -94,6 +94,26 @@
             </div>
           </section>
 
+          <section class="sm-sec">
+            <div class="sm-sec-title">DeepSeek Harness 数据位置</div>
+            <div class="sm-row sm-inline" style="align-items:flex-start;">
+              <label for="dsh-dir" class="sm-label" style="flex-shrink:0;">会话目录</label>
+              <span class="sm-label" style="word-break:break-all;flex:1;min-width:0;">{{ harness.dir || '—' }}</span>
+            </div>
+            <div class="sm-row sm-inline" style="flex-wrap:wrap;">
+              <input id="dsh-dir" v-model="harnessDirInput" type="text" class="sm-input"
+                style="flex:1;min-width:min(240px, 100%);" placeholder="sessions 目录完整路径" :disabled="savingHarness" />
+              <button v-if="pickAvailable" class="sm-btn" :disabled="savingHarness" @click="pickHarnessFolder">浏览...</button>
+              <button class="sm-btn" :disabled="savingHarness || !harnessDirInput.trim()" @click="saveHarnessLocation(harnessDirInput)">
+                {{ savingHarness ? '保存中...' : '保存位置' }}
+              </button>
+              <button class="sm-btn sm-btn-ghost" :disabled="savingHarness || !harness.dir_setting" @click="saveHarnessLocation('')">恢复默认</button>
+            </div>
+            <div v-if="harnessMessage" class="sm-note" role="status">{{ harnessMessage }}</div>
+            <div v-if="harnessError" class="sm-error" role="alert">{{ harnessError }}</div>
+            <div class="sm-note">默认依次使用 DSH_SESSIONS_DIR、DSH_HOME 下的 sessions、~/.dsh/sessions。</div>
+          </section>
+
           <!-- Webhook 告警推送 -->
           <section class="sm-sec">
             <div class="sm-sec-title">Webhook 告警推送</div>
@@ -293,7 +313,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useDialog } from '../composables/useDialog';
 import {
-  fetchBudget, saveBudget, fetchHealth, fetchSettings, saveFxRate, saveZcodeDir,
+  fetchBudget, saveBudget, fetchHealth, fetchSettings, saveFxRate, saveZcodeDir, saveDeepSeekHarnessDir,
   saveWebhookSettings, testWebhook, saveSubscriptionChannels, saveRetentionSettings,
   sendTestReport, downloadBackup, importBackup
 } from '../api';
@@ -324,6 +344,11 @@ const savingZcode = ref(false);
 const zcodeMessage = ref('');
 const zcodeError = ref('');
 const pickAvailable = !!(typeof window !== 'undefined' && window.tokenview && window.tokenview.pickFolder);
+const harness = reactive({ dir: '', dir_setting: '' });
+const harnessDirInput = ref('');
+const savingHarness = ref(false);
+const harnessMessage = ref('');
+const harnessError = ref('');
 
 const health = ref([]);
 
@@ -672,6 +697,8 @@ async function loadAll() {
   fxMessage.value = '';
   zcodeMessage.value = '';
   zcodeError.value = '';
+  harnessMessage.value = '';
+  harnessError.value = '';
   try {
     const b = await fetchBudget();
     form.enabled = !!b.enabled;
@@ -697,6 +724,7 @@ async function loadAll() {
       });
       zcodeDirInput.value = s.zcode.dir_setting || '';
     }
+    if (s.deepseek_harness) applyHarnessLocation(s.deepseek_harness);
     if (s.webhook) Object.assign(webhook, s.webhook);
     if (Array.isArray(s.subscription_channels)) subs.value = s.subscription_channels;
     if (s.retention) Object.assign(retention, s.retention);
@@ -850,6 +878,44 @@ async function pickZcodeFolder() {
     const p = await window.tokenview.pickFolder();
     if (p) zcodeDirInput.value = p;
   } catch { /* 用户取消或 IPC 不可用 */ }
+}
+
+function applyHarnessLocation(location) {
+  harness.dir = location.dir;
+  harness.dir_setting = location.dir_setting;
+  harnessDirInput.value = location.dir_setting;
+}
+
+async function saveHarnessLocation(dir) {
+  harnessMessage.value = '';
+  harnessError.value = '';
+  savingHarness.value = true;
+  try {
+    applyHarnessLocation(await saveDeepSeekHarnessDir(dir.trim()));
+    harnessMessage.value = dir.trim() ? '已保存会话目录' : '已恢复默认位置';
+    emit('data-changed');
+  } catch (e) {
+    harnessError.value = e.message || '操作失败';
+    return;
+  } finally {
+    savingHarness.value = false;
+  }
+  try {
+    const result = await fetchHealth();
+    health.value = result.sources || [];
+  } catch (e) {
+    harnessError.value = `数据源状态刷新失败：${e.message || '请求失败'}`;
+  }
+}
+
+async function pickHarnessFolder() {
+  harnessError.value = '';
+  try {
+    const selected = await window.tokenview.pickFolder();
+    if (selected) harnessDirInput.value = selected;
+  } catch (e) {
+    harnessError.value = e.message || '无法打开目录选择器';
+  }
 }
 
 function close() {
